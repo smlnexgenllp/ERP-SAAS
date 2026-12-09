@@ -123,6 +123,7 @@ import DriverCreate from "./pages/modules/transport/DriverCreate";
 import FuelEntryList from "./pages/modules/transport/FuelEntryList";
 import DeliveryProofManager from "./pages/modules/transport/DeliveryProofManager";
 import AnalyticsDashboard from "./components/modules/business/AnalyticsDashboard";
+import DailyProductReport from "./components/modules/inventory/DailyProductReport";
 
 
 const ProtectedRoute = ({ children }) => {
@@ -504,6 +505,7 @@ function App() {
 <Route path="/transport/drivers/create" element={<DriverCreate />} />
 <Route path="/transport/delivery-proofs" element={<DeliveryProofManager />} />
 <Route path="/analytics/dashboard" element={<AnalyticsDashboard />} />
+<Route path="/inventory/daily-product-report" element={<DailyProductReport />} />
         </Routes>
       </Router>
     </AuthProvider>

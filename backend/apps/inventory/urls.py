@@ -23,7 +23,7 @@ from .views import (
     VendorLedgerAPIView,
     VendorPaymentViewSet,
     MachineViewSet,
-    MaterialTransferAPIView,           # ← the combined one
+    MaterialTransferAPIView, DailyProductReportAPI          # ← the combined one
 )
 
 router = DefaultRouter()
@@ -56,4 +56,5 @@ urlpatterns = [
     # urls.py
     path('purchase-returns/', PurchaseReturnView.as_view()),
     path('vendor-ledger/<int:vendor_id>/', VendorLedgerAPIView.as_view(), name='vendor-ledger'),
+    path('reports/daily-product/', DailyProductReportAPI.as_view(), name='daily-product-report'),
 ]

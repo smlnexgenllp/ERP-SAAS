@@ -1335,3 +1335,105 @@ class VendorLedgerAPIView(APIView):
                 "balance_type": "Dr" if closing_balance > 0 else "Cr" if closing_balance < 0 else "Nil"
             }
         })
+
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from rest_framework import status
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from django.db.models import Sum, Case, When, F, Value, DecimalField, IntegerField
+from django.db.models.functions import Coalesce
+
+from .models import Item, StockLedger, PurchaseOrderItem
+
+
+class DailyProductReportAPI(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # Date handling
+        date_str = request.query_params.get('date')
+        if date_str:
+            try:
+                report_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+            except ValueError:
+                return Response(
+                    {"error": "Invalid date format. Use YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        else:
+            report_date = date.today()
+
+        previous_day = report_date - timedelta(days=1)
+
+        # Organization
+        organization = getattr(request.user, 'organization', None)
+        if not organization:
+            return Response(
+                {"error": "Organization not found for user"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        items = Item.objects.filter(organization=organization).order_by('name')
+        report_data = []
+
+        for item in items:
+            # 1. Opening Stock (from StockLedger up to previous day)
+            opening = StockLedger.objects.filter(
+                item=item,
+                created_at__date__lte=previous_day
+            ).aggregate(
+                total=Sum(
+                    Case(
+                        When(transaction_type='IN', then=F('quantity')),
+                        When(transaction_type='OUT', then=-F('quantity')),
+                        When(transaction_type='ADJ', then=F('quantity')),
+                        default=Value(0),
+                        output_field=DecimalField()
+                    )
+                )
+            )['total'] or Decimal('0.00')
+
+            # 2. Today’s Purchase Qty (from PO)
+            purchase_qty = PurchaseOrderItem.objects.filter(
+                purchase_order__organization=organization,
+                purchase_order__created_at__date=report_date,
+                item=item,
+                purchase_order__status__in=['approved', 'closed']
+            ).aggregate(
+                total=Coalesce(Sum('ordered_qty'), Value(0), output_field=DecimalField())
+            )['total'] or Decimal('0.00')
+
+            # 3. Today’s Sales Qty
+            sales_qty = SalesOrderItem.objects.filter(
+                sales_order__organization=organization,
+                sales_order__order_date=report_date,
+                product=item,
+                sales_order__status__in=['confirmed', 'processing', 'shipped', 'delivered']
+            ).aggregate(
+                total=Coalesce(Sum('quantity'), Value(0), output_field=IntegerField())
+            )['total'] or 0
+
+            sales_qty = Decimal(sales_qty)
+
+            # 4. Closing Stock
+            closing = opening + purchase_qty - sales_qty
+
+            report_data.append({
+                "item_id": item.id,
+                "code": item.code,
+                "name": item.name,
+                "uom": item.uom,
+                "category": item.get_category_display() if hasattr(item, 'get_category_display') else item.category,
+                "opening_stock": float(opening),
+                "purchase_qty": float(purchase_qty),
+                "sales_qty": float(sales_qty),
+                "closing_stock": float(closing),
+            })
+
+        return Response({
+            "report_date": report_date.isoformat(),
+            "count": len(report_data),
+            "results": report_data
+        })
